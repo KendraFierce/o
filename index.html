@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>3D Timer</title>
+<style>
+:root {
+  --digit-size: clamp(60px, 12vw, 120px);
+  --digit-gap: clamp(10px, 2vw, 18px);
+  --radius: 16px;
+  --primary: #7c5cff;   /* purple */
+  --accent: #00ff7f;    /* green */
+  --glow: #ffcc33;      /* gold */
+  --shadow: 0 6px 18px rgba(0,0,0,.6);
+  --text: #fff;
+}
+
+html, body { margin:0; height:100%; background:black; display:grid; place-items:center; font-family:ui-sans-serif,sans-serif; }
+
+.wrap { text-align:center; }
+
+.timer { display:inline-flex; gap:var(--digit-gap); perspective:1000px; transition: transform 0.4s ease; }
+
+.group { display:flex; gap:var(--digit-gap); }
+
+.colon { font-size: clamp(40px, 8vw, 64px); color: var(--accent); text-shadow:0 0 12px var(--accent); }
+
+.digit {
+  position: relative;
+  width: calc(var(--digit-size)*0.7);
+  height: var(--digit-size);
+  transform-style: preserve-3d;
+}
+
+.block {
+  position:absolute; inset:0;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08),
+              0 0 24px var(--primary),
+              0 0 36px var(--accent),
+              var(--shadow);
+}
+
+.digit::before, .digit::after {
+  content:""; position:absolute; inset:0; border-radius:var(--radius);
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+  filter: blur(14px);
+  opacity:.35; transform:translateZ(-2px);
+}
+.digit::after { opacity:.15; transform:translateZ(-5px); }
+
+.face {
+  position:absolute; inset:0; display:grid; place-items:center;
+  font-weight:800; font-size:calc(var(--digit-size)*0.6);
+  color: var(--text);
+  text-shadow: 0 0 12px var(--primary), 0 0 18px var(--accent), 0 0 24px var(--glow);
+  backface-visibility:hidden;
+}
+
+.controls { display:flex; gap:10px; justify-content:center; margin-top:12px; flex-wrap:wrap; }
+.btn { padding:10px 14px; border:none; border-radius:999px; font-weight:700; background: linear-gradient(135deg,var(--primary),var(--accent)); color:#fff; cursor:pointer;}
+.btn.secondary { background:#222; color:#ccc; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="timer" id="timer">
+    <div class="group" aria-label="hours">
+      <div class="digit"><div class="block"></div><div class="face">0</div></div>
+      <div class="digit"><div class="block"></div><div class="face">0</div></div>
+    </div>
+    <div class="colon">:</div>
+    <div class="group" aria-label="minutes">
+      <div class="digit"><div class="block"></div><div class="face">0</div></div>
+      <div class="digit"><div class="block"></div><div class="face">0</div></div>
+    </div>
+    <div class="colon">:</div>
+    <div class="group" aria-label="seconds">
+      <div class="digit"><div class="block"></div><div class="face">0</div></div>
+      <div class="digit"><div class="block"></div><div class="face">0</div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <input type="number" id="hoursInput" min="0" placeholder="HH">
+    <input type="number" id="minutesInput" min="0" max="59" placeholder="MM">
+    <input type="number" id="secondsInput" min="0" max="59" placeholder="SS">
+    <button id="setBtn" class="btn secondary">Set Timer</button>
+    <button id="toggleBtn" class="btn">Start</button>
+    <button id="resetBtn" class="btn secondary">Reset</button>
+    <button id="rotateBtn" class="btn secondary">Rotation On</button>
+  </div>
+</main>
+
+<script>
+const timerEl = document.getElementById('timer');
+const groups = {
+  h: timerEl.querySelectorAll('[aria-label="hours"] .face'),
+  m: timerEl.querySelectorAll('[aria-label="minutes"] .face'),
+  s: timerEl.querySelectorAll('[aria-label="seconds"] .face')
+};
+
+let seconds = 0;
+let remaining = 0;
+let running = false;
+let raf = null;
+let lastTick = 0;
+let rotating = false;
+let rotationDeg = 0;
+
+function setDigit(el, val) { el.textContent = String(val); }
+function splitTime(total){
+  const h=Math.floor(total/3600);
+  const m=Math.floor((total%3600)/60);
+  const s=total%60;
+  return [h,m,s];
+}
+function show(total){
+  const [h,m,s]=splitTime(total);
+  const [hT,hO]=[Math.floor(h/10),h%10];
+  const [mT,mO]=[Math.floor(m/10),m%10];
+  const [sT,sO]=[Math.floor(s/10),s%10];
+  setDigit(groups.h[0],hT); setDigit(groups.h[1],hO);
+  setDigit(groups.m[0],mT); setDigit(groups.m[1],mO);
+  setDigit(groups.s[0],sT); setDigit(groups.s[1],sO);
+}
+
+function loop(ts){
+  if(!running) return;
+  if(!lastTick) lastTick=ts;
+  const dt=(ts-lastTick)/1000;
+  if(dt>=1){
+    const step=Math.floor(dt);
+    remaining=Math.max(0,remaining-step);
+    lastTick+=step*1000;
+    show(remaining);
+    if(remaining<=0){ running=false; toggleBtn.textContent='Restart'; return;}
+  }
+  if(rotating){ rotationDeg+=0.2; timerEl.style.transform=`rotateY(${rotationDeg}deg)`; }
+  raf=requestAnimationFrame(loop);
+}
+
+const toggleBtn=document.getElementById('toggleBtn');
+const resetBtn=document.getElementById('resetBtn');
+const rotateBtn=document.getElementById('rotateBtn');
+const setBtn=document.getElementById('setBtn');
+const hInput=document.getElementById('hoursInput');
+const mInput=document.getElementById('minutesInput');
+const sInput=document.getElementById('secondsInput');
+
+toggleBtn.addEventListener('click',()=>{
+  if(remaining<=0) remaining=seconds;
+  running=!running;
+  toggleBtn.textContent=running?'Pause':'Start';
+  lastTick=0;
+  cancelAnimationFrame(raf);
+  if(running) raf=requestAnimationFrame(loop);
+});
+
+resetBtn.addEventListener('click',()=>{
+  running=false; toggleBtn.textContent='Start';
+  remaining=seconds; show(remaining);
+  cancelAnimationFrame(raf); lastTick=0;
+});
+
+rotateBtn.addEventListener('click',()=>{
+  rotating=!rotating;
+  rotateBtn.textContent=rotating?'Rotation Off':'Rotation On';
+  if(running) return;
+  cancelAnimationFrame(raf); raf=requestAnimationFrame(loop);
+});
+
+setBtn.addEventListener('click',()=>{
+  const h=parseInt(hInput.value)||0;
+  const m=parseInt(mInput.value)||0;
+  const s=parseInt(sInput.value)||0;
+  seconds=remaining=h*3600+m*60+s;
+  show(remaining);
+});
+show(0);
+</script>
+</body>
+</html>
